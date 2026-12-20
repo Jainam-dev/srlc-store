@@ -106,7 +106,7 @@
   }
 
   function steps(on) {
-    var names = ['Cart', 'Pickup point', 'Your details', 'Pay'];
+    var names = ['Cart', 'Pickup point', 'Your details', upiAllowed() ? 'Pay' : 'Review'];
     return '<div class="steps">' + names.map(function (n, i) {
       return '<div class="' + (i === on ? 'on' : i < on ? 'done' : '') + '">' + (i + 1) + '. ' + n + '</div>';
     }).join('') + '</div>';
@@ -337,10 +337,8 @@
 
   // ---------- 4. Details ----------
   function buyerValid() {
-    return buyer.name.trim().length >= 2 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(buyer.email.trim()) &&
-      /^[6-9]\d{9}$/.test(cleanPhone(buyer.phone));
+    return buyer.name.trim().length >= 2 && Store.checkEmail(buyer.email).ok && Store.checkPhone(buyer.phone).ok;
   }
-  function cleanPhone(p) { p = String(p || '').replace(/\D/g, ''); return p.length === 12 && p.indexOf('91') === 0 ? p.slice(2) : p; }
 
   function renderDetails() {
     var poc = pocById(pocId);
@@ -348,29 +346,48 @@
       '<p class="muted">Picking up at <b>' + esc(poc.name) + '</b> · <a href="#pickup">change</a></p>' +
       '<form class="card" id="f" novalidate>' +
       '<label class="field"><span>Your name</span><input type="text" id="bn" autocomplete="name" value="' + esc(buyer.name) + '"></label>' +
-      '<label class="field"><span>Email (your receipt is sent here)</span><input type="email" id="be" autocomplete="email" inputmode="email" value="' + esc(buyer.email) + '"></label>' +
-      '<label class="field"><span>Mobile number</span><input type="tel" id="bp" autocomplete="tel" inputmode="numeric" maxlength="14" placeholder="10-digit number" value="' + esc(buyer.phone) + '"></label>' +
+      '<label class="field"><span>Email (your order summary is sent here)</span><input type="email" id="be" autocomplete="email" inputmode="email" autocapitalize="off" spellcheck="false" value="' + esc(buyer.email) + '">' +
+        '<span class="field-err" id="beErr"></span></label>' +
+      '<label class="field"><span>Mobile number</span><input type="tel" id="bp" autocomplete="tel" inputmode="tel" maxlength="18" placeholder="10-digit number" value="' + esc(buyer.phone) + '">' +
+        '<span class="field-err" id="bpErr"></span></label>' +
       '<div id="err" class="notice error hidden"></div>' +
-      '<button class="btn block" type="submit">Continue to payment →</button></form>';
+      '<button class="btn block" type="submit">' + (upiAllowed() ? 'Continue to payment →' : 'Review order →') + '</button></form>';
+    function showEmail() {
+      var r = Store.checkEmail($('be').value), el = $('beErr');
+      el.innerHTML = r.ok ? '' : esc(r.msg) + (r.fix ? ' <button type="button" class="link-btn fix" id="fixEmail">Yes, fix it</button>' : '');
+      $('be').classList.toggle('bad', !r.ok);
+      if ($('fixEmail')) $('fixEmail').onclick = function () { $('be').value = r.fix; showEmail(); };
+      return r;
+    }
+    function showPhone() {
+      var r = Store.checkPhone($('bp').value);
+      $('bpErr').textContent = r.ok ? '' : r.msg;
+      $('bp').classList.toggle('bad', !r.ok);
+      return r;
+    }
+    // Clear a field's error while the buyer types; check it again on submit
+    $('be').addEventListener('input', function () { $('beErr').innerHTML = ''; $('be').classList.remove('bad'); });
+    $('bp').addEventListener('input', function () { $('bpErr').textContent = ''; $('bp').classList.remove('bad'); });
     $('f').onsubmit = function (e) {
       e.preventDefault();
-      buyer = { name: $('bn').value.trim(), email: $('be').value.trim(), phone: cleanPhone($('bp').value) };
-      var err = [];
-      if (buyer.name.length < 2) err.push('Please enter your name.');
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(buyer.email)) err.push('Please enter a valid email address.');
-      if (!/^[6-9]\d{9}$/.test(buyer.phone)) err.push('Please enter a valid 10-digit mobile number.');
-      if (err.length) { $('err').innerHTML = err.map(esc).join('<br>'); $('err').classList.remove('hidden'); return; }
+      var name = $('bn').value.trim(), em = showEmail(), ph = showPhone();
+      $('err').classList.toggle('hidden', name.length >= 2);
+      $('err').textContent = name.length >= 2 ? '' : 'Please enter your name.';
+      if (name.length < 2 || !em.ok || !ph.ok) return;
+      buyer = { name: name, email: em.value, phone: ph.value };
       write('buyer', buyer);
       go('pay');
     };
   }
 
-  // ---------- 5. Pay ----------
+  // ---------- 5. Pay / Review ----------
   function isMobile() { return /Android|iPhone|iPad|iPod/i.test(navigator.userAgent); }
-
-  function cashAllowed() { return /^(yes|true|y|1)$/i.test(String(data.settings.cashOnPickup || 'Yes').trim()); }
+  function yes(v, d) { return /^(yes|true|y|1)$/i.test(String(v == null || v === '' ? d : v).trim()); }
+  function cashAllowed() { return yes(data.settings.cashOnPickup, 'Yes'); }
+  function upiAllowed() { return yes(data.settings.upiPayment, 'No') || !cashAllowed(); }
 
   function renderPay() {
+    if (!upiAllowed()) { view.payMethod = 'Cash'; return renderReview(); }
     var s = data.settings, poc = pocById(pocId), total = cartTotal();
     var cash = cashAllowed();
     if (!cash) view.payMethod = 'UPI';
@@ -390,7 +407,7 @@
       '</div>' +
       (cash ? '<div class="pay-options" id="payOpts">' +
         choice('UPI', '📱', 'Pay now by UPI', 'Google Pay, PhonePe, Paytm, BHIM') +
-        choice('Cash', '💵', 'Pay cash at pickup', 'Pay when you collect your order') + '</div>' : '') +
+        choice('Cash', '💵', 'Pay at pickup', 'Pay when you collect your order') + '</div>' : '') +
       (method === 'UPI' ?
         '<div class="card center">' +
           (isMobile() ? '<a class="btn accent block" href="' + esc(upiLink) + '">Pay with UPI app</a>' +
@@ -411,7 +428,7 @@
         '</form>' : '') +
       (method === 'Cash' ?
         '<form class="card" id="pf" novalidate>' +
-          '<div class="notice">Please bring <b>' + money(total) + '</b> in cash to <b>' + esc(poc.name) + '</b> when you collect your order.</div>' +
+          '<div class="notice">Please pay <b>' + money(total) + '</b> at <b>' + esc(poc.name) + '</b> when you collect your order.</div>' +
           '<div id="perr" class="notice error hidden"></div>' +
           '<button class="btn block" id="placeBtn" type="submit">Place order</button>' +
         '</form>' : '') +
@@ -425,6 +442,37 @@
     if ($('pf')) $('pf').onsubmit = placeOrder;
   }
 
+  /* Pay-at-pickup only: one simple order summary and a Submit button */
+  function renderReview() {
+    var poc = pocById(pocId), total = cartTotal();
+    var phones = [poc.phone1, poc.phone2].filter(Boolean).map(function (ph) { return '<a href="' + Store.telLink(ph) + '">' + esc(ph) + '</a>'; }).join(' · ');
+    app.innerHTML = steps(3) + '<h2>Review your order</h2>' +
+      '<div class="card">' +
+        cartItems().map(function (it) {
+          return '<div class="sum-line"><span>' + esc(it.p.name) + ' <span class="muted">× ' + it.qty + '</span></span><b>' + money(it.p.price * it.qty) + '</b></div>';
+        }).join('') +
+        '<div class="total-row"><span>Total</span><span class="price">' + money(total) + '</span></div>' +
+        '<a class="small" href="#cart">Change items</a>' +
+      '</div>' +
+      '<div class="card">' +
+        '<div class="sum-head">Pick up at <a class="small" href="#pickup">change</a></div>' +
+        '<div><b>' + esc(poc.name) + '</b></div>' +
+        '<div class="muted">' + esc([poc.address, poc.area, poc.city, poc.pincode].filter(Boolean).join(', ')) + '</div>' +
+        (poc.hours ? '<div>🕒 ' + esc(poc.hours) + '</div>' : '') +
+        (phones ? '<div>📞 ' + phones + '</div>' : '') +
+      '</div>' +
+      '<div class="card">' +
+        '<div class="sum-head">Your details <a class="small" href="#details">change</a></div>' +
+        '<div><b>' + esc(buyer.name) + '</b></div><div>' + esc(buyer.phone) + '</div><div>' + esc(buyer.email) + '</div>' +
+      '</div>' +
+      '<form id="pf" novalidate>' +
+        '<div class="notice">💵 <b>Pay ' + money(total) + ' at the pickup point</b> when you collect your order.</div>' +
+        '<div id="perr" class="notice error hidden"></div>' +
+        '<button class="btn block" id="placeBtn" type="submit">Submit order</button>' +
+      '</form>';
+    $('pf').onsubmit = placeOrder;
+  }
+
   async function placeOrder(e) {
     e.preventDefault();
     var method = view.payMethod === 'Cash' ? 'Cash' : 'UPI';
@@ -432,7 +480,7 @@
     var err = $('perr');
     if (method === 'UPI' && !/^\d{12}$/.test(utr)) { err.textContent = 'The UPI transaction ID must be exactly 12 digits. You have typed ' + utr.length + '.'; err.classList.remove('hidden'); return; }
     err.classList.add('hidden');
-    var btn = $('placeBtn'); btn.disabled = true; btn.textContent = 'Placing order…';
+    var btn = $('placeBtn'), label = btn.textContent; btn.disabled = true; btn.textContent = 'Sending order…';
     try {
       var res = await Store.api('placeOrder', {
         items: cartItems().map(function (it) { return { id: it.p.id, qty: it.qty }; }),
@@ -445,7 +493,7 @@
       go('done');
     } catch (ex) {
       err.textContent = ex.message; err.classList.remove('hidden');
-      btn.disabled = false; btn.textContent = 'Place order';
+      btn.disabled = false; btn.textContent = label;
       refresh().catch(function () {});
     }
   }
@@ -460,7 +508,7 @@
       '<p>Check your email for your order summary.<br><b>Show this email at the pickup point.</b></p>' +
       '<p class="muted small">Sent to ' + esc(o.email) + '. If you can’t find it, look in Spam or Promotions.</p>' +
       '<p class="muted small">Pick up at: <b>' + esc(o.poc) + '</b></p>' +
-      (o.cash ? '<div class="notice">Please bring <b>' + money(o.total) + '</b> in cash when you collect.</div>' : '') +
+      (o.cash ? '<div class="notice">Please pay <b>' + money(o.total) + '</b> when you collect your order.</div>' : '') +
       '<a class="btn" href="#">Back to shop</a></div>';
   }
 

@@ -43,7 +43,8 @@ var DEFAULT_SETTINGS = [
   ['businessName', 'Shrimad Rajchandra Educational Care', 'Name shown on the payment screen (UPI payee name)'],
   ['upiId', 'jainam0701@okhdfcbank', 'UPI ID buyers pay to'],
   ['upiQrImage', 'images/upi-qr.png', 'Path or link to your UPI QR code picture'],
-  ['cashOnPickup', 'Yes', 'Let buyers choose to pay cash when they collect (Yes or No)'],
+  ['cashOnPickup', 'Yes', 'Let buyers pay at the pickup point when they collect (Yes or No)'],
+  ['upiPayment', 'No', 'Also let buyers pay online by UPI before pickup (Yes or No)'],
   ['ownerEmail', '', 'Gets an email for every new order (never shown to buyers)'],
   ['contactPhone', '', 'Help phone number shown to buyers (optional)'],
   ['logoUrl', '', 'Link to a logo picture (optional)'],
@@ -125,13 +126,16 @@ function placeOrder_(req) {
   var email = clean_(req.email, 120).toLowerCase();
   var phone = String(req.phone || '').replace(/\D/g, '');
   if (phone.length === 12 && phone.indexOf('91') === 0) phone = phone.slice(2);
-  var method = req.paymentMethod === 'Cash' ? 'Cash' : 'UPI';
+  if (phone.length === 11 && phone.charAt(0) === '0') phone = phone.slice(1);
+  var method = req.paymentMethod === 'UPI' ? 'UPI' : 'Cash';
   var utr = method === 'Cash' ? '' : String(req.utr || '').replace(/\s/g, '');
   var pocId = String(req.pocId || '');
 
   if (name.length < 2) fail_('Please enter your name.');
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) fail_('Please enter a valid email address.');
+  if (!/^[a-z0-9._%+'-]+@[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/.test(email) || /\.\./.test(email)) fail_('Please enter a valid email address.');
+  if (/@(gmial|gmal|gamil|gmai|gnail|gmaill)\.com$|@gmail\.(co|con|cm)$/.test(email)) fail_('Please check your email address. Did you mean @gmail.com?');
   if (!/^[6-9]\d{9}$/.test(phone)) fail_('Please enter a valid 10-digit mobile number.');
+  if (/^(\d)\1{9}$/.test(phone) || phone === '9876543210') fail_('Please enter your real mobile number.');
   if (method === 'UPI' && !/^\d{12}$/.test(utr)) fail_('The UPI transaction ID must be exactly 12 digits.');
 
   // Merge and check items
@@ -150,7 +154,8 @@ function placeOrder_(req) {
   var order;
   try {
     var settings = getSettings_();
-    if (method === 'Cash' && !isTrue_(settings.cashOnPickup)) fail_('Paying cash at pickup is not available right now. Please pay by UPI.');
+    if (method === 'Cash' && !isTrue_(settings.cashOnPickup)) fail_('Paying at the pickup point is not available right now. Please pay by UPI.');
+    if (method === 'UPI' && !isTrue_(settings.upiPayment) && isTrue_(settings.cashOnPickup)) fail_('Online payment is switched off. Please pay at the pickup point.');
     var products = indexBy_(readTable_('Products').rows, 'id');
     var poc = indexBy_(readTable_('POCs').rows, 'id')[pocId];
     if (!poc || !isTrue_(poc.active)) fail_('This pickup point is no longer available. Please choose another one.');
@@ -431,8 +436,8 @@ function sendOrderEmailToBuyer_(order, lines, poc, s) {
     '<h3 style="margin:18px 0 6px;">Items</h3>' + itemsTable_(lines, order.total, s) +
     '<h3 style="margin:18px 0 6px;">Payment</h3>' +
     (order.paymentMethod === 'Cash' ?
-      '<div>Payment: <b>Cash at pickup</b></div>' +
-      '<div>Please bring <b>' + money_(order.total) + '</b> in cash when you collect your order.</div>' :
+      '<div>Payment: <b>Pay at the pickup point</b></div>' +
+      '<div>Please pay <b>' + money_(order.total) + '</b> when you collect your order.</div>' :
       '<div>UPI transaction ID: <b>' + esc_(order.utr) + '</b></div>' +
       '<div>Payment status: <b>Waiting for verification</b> (we will email you once it is verified)</div>') +
     '<h3 style="margin:18px 0 6px;">Pick up your order at</h3>' + pocBlock_(poc) +
@@ -442,7 +447,7 @@ function sendOrderEmailToBuyer_(order, lines, poc, s) {
     subject: 'Your order #' + order.id + ' – pick up at ' + poc.name,
     htmlBody: emailShell_(s, inner),
     body: 'Order #' + order.id + '\nTotal: ' + money_(order.total) +
-          (order.paymentMethod === 'Cash' ? '\nPayment: cash at pickup' : '\nUPI transaction ID: ' + order.utr) +
+          (order.paymentMethod === 'Cash' ? '\nPayment: pay at the pickup point' : '\nUPI transaction ID: ' + order.utr) +
           '\nPick up at: ' + poc.name + ', ' + poc.address + '\nPlease show this email when you collect your order.',
     name: s.storeName || 'Store',
     replyTo: s.ownerEmail || ''
@@ -457,12 +462,12 @@ function sendOrderEmailToOwner_(order, lines, poc, s) {
     '<p><b>Pickup point:</b> ' + esc_(poc.name) + '</p>' +
     itemsTable_(lines, order.total, s) +
     (order.paymentMethod === 'Cash' ?
-      '<p><b>Payment:</b> CASH AT PICKUP – collect ' + money_(order.total) + ' when the buyer comes.</p>' :
+      '<p><b>Payment:</b> PAY AT PICKUP – collect ' + money_(order.total) + ' when the buyer comes.</p>' :
       '<p><b>UPI transaction ID (UTR):</b> ' + esc_(order.utr) + '</p>' +
       '<p>Check this UTR in your UPI app, then tap <b>Confirm payment</b> on the admin page.</p>');
   MailApp.sendEmail({
     to: s.ownerEmail,
-    subject: 'New order #' + order.id + ' – ' + money_(order.total) + (order.paymentMethod === 'Cash' ? ' (cash)' : '') + ' – ' + poc.name,
+    subject: 'New order #' + order.id + ' – ' + money_(order.total) + (order.paymentMethod === 'Cash' ? ' (pay at pickup)' : '') + ' – ' + poc.name,
     htmlBody: emailShell_(s, inner),
     name: s.storeName || 'Store',
     replyTo: order.email
@@ -475,7 +480,7 @@ function sendReadyEmail_(o, s) {
   var title = cash ? 'Your order is ready at ' + poc.name : 'Payment verified – your order is ready at ' + poc.name;
   var inner =
     '<div style="font-size:20px;font-weight:bold;">' + esc_(title) + '.</div>' +
-    (cash ? '<p>Please bring <b>' + money_(toNum_(o.total)) + '</b> in cash.</p>' : '') +
+    (cash ? '<p>Please pay <b>' + money_(toNum_(o.total)) + '</b> when you collect it.</p>' : '') +
     '<p>Order number: <b style="font-size:18px;">#' + esc_(o.id) + '</b></p>' +
     (poc.address ? pocBlock_(poc) : '') +
     '<p>Please show your order email when you collect your order.</p>';

@@ -12,7 +12,7 @@
       seq: 1000,
       settings: {
         storeName: c.storeName, tagline: c.tagline, businessName: c.businessName, upiId: c.upiId,
-        upiQrImage: c.upiQrImage, cashOnPickup: 'Yes', ownerEmail: 'owner@example.com', contactPhone: c.contactPhone || '',
+        upiQrImage: c.upiQrImage, cashOnPickup: 'Yes', upiPayment: 'No', ownerEmail: 'owner@example.com', contactPhone: c.contactPhone || '',
         logoUrl: c.logoUrl || '', primaryColor: c.primaryColor, accentColor: c.accentColor, darkColor: c.darkColor,
         backgroundColor: c.backgroundColor, lowStockLevel: '5', orderPrefix: 'SRLC', footerText: c.footerText,
         aboutText: 'Shrimad Rajchandra Educational Care has come up with an educational aids distribution drive providing excellent quality books, school bags, writing pads and more of the reputed Classmate brand at highly subsidised rates. The books are eco friendly: no trees or environment were harmed in making them. Ghatkopar Youth Group, a group of motivated spiritual youngsters, conducts this drive to promote high quality education under the banner of Shrimad Rajchandra Educational Care.'
@@ -53,7 +53,7 @@
         pocs: db.pocs.filter(function (p) { return p.active; }), stock: st };
     },
     placeOrder: function (db, r) {
-      var cash = r.paymentMethod === 'Cash';
+      var cash = r.paymentMethod !== 'UPI';
       if (!cash && !/^\d{12}$/.test(String(r.utr || ''))) fail('The UPI transaction ID must be exactly 12 digits.');
       if (!cash && db.orders.some(function (o) { return o.utr === r.utr; })) fail('This UPI transaction ID has already been used for another order. Please check the 12-digit ID in your UPI app.');
       var poc = db.pocs.filter(function (p) { return p.id === r.pocId; })[0];

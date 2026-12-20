@@ -94,7 +94,38 @@
     }
   }
 
-  window.Store = { CFG: CFG, isDemo: isDemo, api: api, mergeSettings: mergeSettings, applyTheme: applyTheme,
+  /* ---- Contact checks (the server repeats the same checks) ---- */
+  var EMAIL_TYPOS = {
+    'gmial.com': 'gmail.com', 'gmal.com': 'gmail.com', 'gamil.com': 'gmail.com', 'gmai.com': 'gmail.com',
+    'gmail.co': 'gmail.com', 'gmail.con': 'gmail.com', 'gmail.cm': 'gmail.com', 'gmaill.com': 'gmail.com', 'gnail.com': 'gmail.com',
+    'yaho.com': 'yahoo.com', 'yahooo.com': 'yahoo.com', 'yahoo.con': 'yahoo.com', 'yahoo.co': 'yahoo.co.in',
+    'hotmial.com': 'hotmail.com', 'hotmail.con': 'hotmail.com', 'outlok.com': 'outlook.com', 'outlook.con': 'outlook.com',
+    'rediffmail.con': 'rediffmail.com', 'redifmail.com': 'rediffmail.com', 'icloud.con': 'icloud.com'
+  };
+  function checkEmail(e) {
+    e = String(e || '').trim().toLowerCase();
+    if (!e) return { ok: false, msg: 'Please enter your email address.' };
+    if (!/^[a-z0-9._%+'-]+@[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/.test(e) || /\.\./.test(e) || /^\./.test(e))
+      return { ok: false, msg: 'This email address doesn’t look right. Please check it (for example name@gmail.com).' };
+    var domain = e.split('@')[1];
+    if (EMAIL_TYPOS[domain]) {
+      var fix = e.split('@')[0] + '@' + EMAIL_TYPOS[domain];
+      return { ok: false, msg: 'Did you mean ' + fix + '?', fix: fix };
+    }
+    return { ok: true, value: e };
+  }
+  function cleanPhone(p) { p = String(p || '').replace(/\D/g, ''); if (p.length === 12 && p.indexOf('91') === 0) p = p.slice(2); if (p.length === 11 && p[0] === '0') p = p.slice(1); return p; }
+  function checkPhone(p) {
+    p = cleanPhone(p);
+    if (!p) return { ok: false, msg: 'Please enter your mobile number.' };
+    if (p.length !== 10) return { ok: false, msg: 'The mobile number must have 10 digits. You have typed ' + p.length + '.' };
+    if (!/^[6-9]/.test(p)) return { ok: false, msg: 'Indian mobile numbers start with 6, 7, 8 or 9. Please check the number.' };
+    if (/^(\d)\1{9}$/.test(p) || p === '9876543210' || p === '6789012345')
+      return { ok: false, msg: 'Please enter your real mobile number. The pickup point may call you.' };
+    return { ok: true, value: p };
+  }
+
+  window.Store = { checkEmail: checkEmail, checkPhone: checkPhone, cleanPhone: cleanPhone, CFG: CFG, isDemo: isDemo, api: api, mergeSettings: mergeSettings, applyTheme: applyTheme,
     money: money, esc: esc, safeUrl: safeUrl, imgUrl: imgUrl, mapsUrl: mapsUrl, telLink: telLink,
     toast: toast, copyText: copyText };
 })();

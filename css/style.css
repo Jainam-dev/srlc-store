@@ -164,6 +164,15 @@ details.about summary { cursor: pointer; color: var(--primary); font-weight: 700
 .pay-option.on { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(198,106,16,.18); }
 .pay-icon { font-size: 1.8rem; }
 
+/* Review + field errors */
+.sum-line { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.sum-head { display: flex; justify-content: space-between; align-items: baseline; font-weight: 700; color: var(--muted); font-size: .85rem; text-transform: uppercase; letter-spacing: .3px; margin-bottom: 6px; }
+.field-err { display: block; color: var(--danger); font-weight: 600; font-size: .92rem; margin-top: 6px; min-height: 0; }
+.field-err:empty { display: none; }
+input.bad { border-color: var(--danger) !important; }
+.sum-head a { text-transform: none; letter-spacing: 0; font-size: .9rem; }
+.link-btn.fix { color: var(--primary); padding: 0 4px; }
+
 /* Done */
 .done-box { text-align: center; padding: 30px 18px; }
 .done-box .tick { font-size: 4rem; line-height: 1; }
