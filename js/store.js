@@ -301,32 +301,43 @@
   }
 
   function renderPickup() {
-    var list = okPocs();
+    var ok = okPocs();
     app.innerHTML = steps(1) + '<h2>Choose a pickup point</h2>' +
-      (list.length ? '<p class="muted">These places have everything in your cart.</p>' +
-        '<div class="search"><input type="search" id="pq" placeholder="Search by area or pincode" value="' + esc(view.pocSearch) + '"></div><div id="pocList"></div>' :
-        shortageMessage() + '<a class="btn block" href="#cart">Back to cart</a>') +
-      (list.length ? '<div class="bottom-bar"><a class="btn ghost block" href="#cart">← Back to cart</a></div>' : '');
-    if (!list.length) return;
-    $('pq').addEventListener('input', function (e) { view.pocSearch = e.target.value; drawPocs(list); });
-    drawPocs(list);
+      (ok.length ? '<p class="muted">Showing all ' + data.pocs.length + ' pickup points. The ones at the top have everything in your cart.</p>' :
+        shortageMessage()) +
+      '<div class="search"><input type="search" id="pq" placeholder="Search by name, area or pincode" value="' + esc(view.pocSearch) + '"></div><div id="pocList"></div>' +
+      '<div class="bottom-bar"><a class="btn ghost block" href="#cart">← Back to cart</a></div>';
+    $('pq').addEventListener('input', function (e) { view.pocSearch = e.target.value; drawPocs(); });
+    drawPocs();
   }
 
-  function drawPocs(list) {
-    var q = view.pocSearch.trim().toLowerCase();
-    var shown = list.filter(function (p) {
-      return !q || [p.name, p.area, p.city, p.pincode, p.address].join(' ').toLowerCase().indexOf(q) >= 0;
+  /* What a pickup point is short of for this cart (empty list = it has everything) */
+  function missingAt(poc) {
+    return cartItems().filter(function (it) { return stockAt(poc.id, it.p.id) < it.qty; }).map(function (it) {
+      var have = stockAt(poc.id, it.p.id);
+      return esc(it.p.name) + (have ? ' (only ' + have + ' here)' : ' (none here)');
     });
-    $('pocList').innerHTML = shown.length ? shown.map(function (p) {
+  }
+
+  function drawPocs() {
+    var q = view.pocSearch.trim().toLowerCase();
+    var shown = data.pocs.filter(function (p) {
+      return !q || [p.name, p.area, p.city, p.pincode, p.address].join(' ').toLowerCase().indexOf(q) >= 0;
+    }).map(function (p) { return { p: p, miss: missingAt(p) }; });
+    shown.sort(function (a, b) { return (a.miss.length ? 1 : 0) - (b.miss.length ? 1 : 0); });
+    $('pocList').innerHTML = shown.length ? shown.map(function (x) {
+      var p = x.p, open = !x.miss.length;
       var phones = [p.phone1, p.phone2].filter(Boolean).map(function (ph) { return '<a href="' + Store.telLink(ph) + '">' + esc(ph) + '</a>'; }).join(' · ');
-      return '<div class="poc' + (p.id === pocId ? ' on' : '') + '">' +
+      return '<div class="poc' + (open && p.id === pocId ? ' on' : '') + (open ? '' : ' off') + '">' +
         '<h3>' + esc(p.name) + '</h3>' +
         '<div class="muted">' + esc([p.area, p.city, p.pincode].filter(Boolean).join(', ')) + '</div>' +
         '<div class="meta">📍 ' + esc(p.address) + '</div>' +
         (p.hours ? '<div class="meta">🕒 ' + esc(p.hours) + '</div>' : '') +
         (p.contact || phones ? '<div class="meta">📞 ' + esc(p.contact) + (phones ? ' · ' + phones : '') + '</div>' : '') +
+        (open ? '' : '<div class="short">Not enough stock here for your cart: ' + x.miss.join(', ') + '</div>') +
         '<div class="btn-row"><a class="btn ghost small" target="_blank" rel="noopener" href="' + esc(Store.mapsUrl(p)) + '">Directions</a>' +
-        '<button class="btn small" data-poc="' + esc(p.id) + '">Pick up here</button></div></div>';
+        (open ? '<button class="btn small" data-poc="' + esc(p.id) + '">Pick up here</button>' : '<button class="btn small" disabled>Not available</button>') +
+        '</div></div>';
     }).join('') : '<p class="muted">No pickup point matches “' + esc(view.pocSearch) + '”.</p>';
     $('pocList').onclick = function (e) {
       var b = e.target.closest('button[data-poc]'); if (!b) return;

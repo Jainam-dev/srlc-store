@@ -145,6 +145,8 @@ details.about summary { cursor: pointer; color: var(--primary); font-weight: 700
 .poc h3 { margin: 0 0 4px; font-family: inherit; font-size: 1.15rem; }
 .poc .meta { margin: 4px 0; }
 .poc .btn-row { margin-top: 12px; }
+.poc.off { background: #F7F4EC; opacity: .85; }
+.poc .short { color: var(--danger); font-weight: 600; margin-top: 8px; }
 .notice { background: #FFF4D6; border-left: 5px solid var(--accent); padding: 14px; border-radius: 10px; margin-bottom: 14px; }
 .notice.error { background: #FDECEA; border-color: var(--danger); }
 
