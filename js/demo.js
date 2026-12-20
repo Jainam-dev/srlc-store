@@ -12,7 +12,7 @@
       seq: 1000,
       settings: {
         storeName: c.storeName, tagline: c.tagline, businessName: c.businessName, upiId: c.upiId,
-        upiQrImage: c.upiQrImage, ownerEmail: 'owner@example.com', contactPhone: c.contactPhone || '',
+        upiQrImage: c.upiQrImage, cashOnPickup: 'Yes', ownerEmail: 'owner@example.com', contactPhone: c.contactPhone || '',
         logoUrl: c.logoUrl || '', primaryColor: c.primaryColor, accentColor: c.accentColor, darkColor: c.darkColor,
         backgroundColor: c.backgroundColor, lowStockLevel: '5', orderPrefix: 'SRLC', footerText: c.footerText,
         aboutText: 'Shrimad Rajchandra Educational Care has come up with an educational aids distribution drive providing excellent quality books, school bags, writing pads and more of the reputed Classmate brand at highly subsidised rates. The books are eco friendly: no trees or environment were harmed in making them. Ghatkopar Youth Group, a group of motivated spiritual youngsters, conducts this drive to promote high quality education under the banner of Shrimad Rajchandra Educational Care.'
@@ -53,8 +53,9 @@
         pocs: db.pocs.filter(function (p) { return p.active; }), stock: st };
     },
     placeOrder: function (db, r) {
-      if (!/^\d{12}$/.test(String(r.utr || ''))) fail('The UPI transaction ID must be exactly 12 digits.');
-      if (db.orders.some(function (o) { return o.utr === r.utr; })) fail('This UPI transaction ID has already been used for another order. Please check the 12-digit ID in your UPI app.');
+      var cash = r.paymentMethod === 'Cash';
+      if (!cash && !/^\d{12}$/.test(String(r.utr || ''))) fail('The UPI transaction ID must be exactly 12 digits.');
+      if (!cash && db.orders.some(function (o) { return o.utr === r.utr; })) fail('This UPI transaction ID has already been used for another order. Please check the 12-digit ID in your UPI app.');
       var poc = db.pocs.filter(function (p) { return p.id === r.pocId; })[0];
       if (!poc) fail('This pickup point is no longer available.');
       var lines = [], total = 0, short = [];
@@ -72,7 +73,7 @@
       var now = new Date();
       var o = { id: (db.settings.orderPrefix || 'SRLC') + '-' + db.seq, name: r.name, email: r.email, phone: r.phone,
         pocName: poc.name, pocId: poc.id, items: lines.map(function (l) { return l.name + ' × ' + l.qty; }).join(', '),
-        total: total, utr: r.utr, status: 'Pending', lines: lines,
+        total: total, utr: cash ? '' : r.utr, status: 'Pending', lines: lines, paymentMethod: cash ? 'Cash' : 'UPI',
         dateText: now.toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }),
         day: dayStr(now), month: dayStr(now).slice(0, 7) };
       db.orders.push(o);

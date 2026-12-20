@@ -68,7 +68,8 @@
     var live = D.orders.filter(function (o) { return o.status !== 'Cancelled'; });
     var today = live.filter(function (o) { return o.day === D.today; });
     var month = live.filter(function (o) { return o.month === D.thisMonth; });
-    var pending = D.orders.filter(function (o) { return o.status === 'Pending'; });
+    var pending = D.orders.filter(function (o) { return o.status === 'Pending' && o.paymentMethod !== 'Cash'; });
+    var cashDue = D.orders.filter(function (o) { return o.paymentMethod === 'Cash' && (o.status === 'Pending' || o.status === 'Confirmed'); });
     var activeP = D.products.filter(function (p) { return p.active; });
     var activePoc = D.pocs.filter(function (p) { return p.active; });
     var lowCount = 0;
@@ -90,7 +91,7 @@
       '<div class="stats">' +
         stat("Today's orders", today.length, money(sum(today)), '') +
         stat("This month's sales", money(sum(month)), month.length + ' orders', '') +
-        stat('Pending payments', pending.length, money(sum(pending)) + ' to verify', pending.length ? 'warn' : '') +
+        stat('Pending payments', pending.length + cashDue.length, money(sum(pending)) + ' UPI to verify · ' + money(sum(cashDue)) + ' cash due', pending.length + cashDue.length ? 'warn' : '') +
         stat('Low-stock items', lowCount, 'at ' + low() + ' or fewer', lowCount ? 'bad' : '') +
       '</div>' +
       '<details class="sales"><summary>Item sales and stock left</summary><div class="table-wrap"><table class="t">' +
@@ -132,7 +133,7 @@
     return D.orders.filter(function (o) {
       if (ui.poc && o.pocId !== ui.poc && o.pocName !== pocName) return false;
       if (ui.status && o.status !== ui.status) return false;
-      return !q || [o.id, o.name, o.phone, o.email, o.utr, o.items].join(' ').toLowerCase().indexOf(q) >= 0;
+      return !q || [o.id, o.name, o.phone, o.email, o.utr, o.items, o.paymentMethod === 'Cash' ? 'cash' : 'upi'].join(' ').toLowerCase().indexOf(q) >= 0;
     });
   }
 
@@ -149,10 +150,10 @@
       v = String(v || '').replace(/\D/g, '');
       return v ? '"=""' + v + '"""' : '""';
     }
-    var head = ['Order ID', 'Date', 'Name', 'Phone', 'Email', 'Pickup point', 'Order placed', 'Total (₹)', 'UPI transaction ID', 'Status'];
+    var head = ['Order ID', 'Date', 'Name', 'Phone', 'Email', 'Pickup point', 'Order placed', 'Total (₹)', 'Payment', 'UPI transaction ID', 'Status'];
     var rows = list.map(function (o) {
       return [cell(o.id), cell(o.dateText), cell(o.name), digits(o.phone), cell(o.email), cell(o.pocName),
-        cell(o.items), cell(o.total), digits(o.utr), cell(o.status)].join(',');
+        cell(o.items), cell(o.total), cell(o.paymentMethod === 'Cash' ? 'Cash at pickup' : 'UPI'), digits(o.utr), cell(o.status)].join(',');
     });
     var csv = '\ufeff' + head.map(cell).join(',') + '\r\n' + rows.join('\r\n') + '\r\n';
     var a = document.createElement('a');
@@ -168,9 +169,14 @@
     var el = $('olist');
     if (!list.length) { el.innerHTML = '<div class="empty">No orders here yet.</div>'; return; }
     el.innerHTML = list.slice(0, 300).map(function (o) {
-      var btns = '';
-      if (o.status === 'Pending') btns += '<button class="btn ok small" data-act="Confirmed">✓ Confirm payment</button>';
-      if (o.status === 'Confirmed') btns += '<button class="btn small" data-act="Collected">📦 Mark collected</button>';
+      var btns = '', cash = o.paymentMethod === 'Cash';
+      if (cash) {
+        if (o.status === 'Pending') btns += '<button class="btn ghost small" data-act="Confirmed">📣 Mark ready (emails buyer)</button>';
+        if (o.status === 'Pending' || o.status === 'Confirmed') btns += '<button class="btn ok small" data-act="Collected">💵 Cash paid &amp; collected</button>';
+      } else {
+        if (o.status === 'Pending') btns += '<button class="btn ok small" data-act="Confirmed">✓ Confirm payment</button>';
+        if (o.status === 'Confirmed') btns += '<button class="btn small" data-act="Collected">📦 Mark collected</button>';
+      }
       if (o.status === 'Pending' || o.status === 'Confirmed') btns += '<button class="btn danger small" data-act="Cancelled">Cancel</button>';
       return '<div class="order ' + esc(o.status) + '" data-id="' + esc(o.id) + '">' +
         '<div class="head"><span class="oid">#' + esc(o.id) + '</span><span class="pill ' + esc(o.status) + '">' + esc(o.status) + '</span></div>' +
@@ -179,7 +185,7 @@
           '<div><b>' + esc(o.name) + '</b> · <a href="' + Store.telLink(o.phone) + '">' + esc(o.phone) + '</a></div>' +
           '<div class="muted">' + esc(o.email) + '</div>' +
           '<div>📍 ' + esc(o.pocName) + '</div>' +
-          '<div>UTR: <span class="utr">' + esc(o.utr) + '</span></div>' +
+          (cash ? '<div>💵 <b>Cash at pickup</b></div>' : '<div>UTR: <span class="utr">' + esc(o.utr) + '</span></div>') +
           '<div style="grid-column:1/-1">' + esc(o.items) + '</div>' +
         '</div>' +
         '<div class="price">' + money(o.total) + '</div>' +
@@ -199,7 +205,7 @@
     btn.disabled = true; var old = btn.textContent; btn.textContent = 'Saving…';
     try {
       await call('setOrderStatus', { orderId: id, status: status });
-      Store.toast(status === 'Confirmed' ? 'Payment confirmed. Buyer emailed ✓' : status === 'Collected' ? 'Marked collected ✓' : 'Order cancelled, stock returned ✓');
+      Store.toast(status === 'Confirmed' ? 'Done. Buyer emailed ✓' : status === 'Collected' ? 'Marked collected ✓' : 'Order cancelled, stock returned ✓');
       await loadAll();
     } catch (err) { Store.toast(err.message, true); btn.disabled = false; btn.textContent = old; }
   }
@@ -401,7 +407,7 @@
   // ---------- Settings ----------
   var SETTING_LABELS = {
     storeName: 'Store name', tagline: 'Tagline', aboutText: 'About text', businessName: 'Business name (UPI payee name)',
-    upiId: 'UPI ID', upiQrImage: 'UPI QR code picture (path or https link)', ownerEmail: 'Owner email (new-order alerts)',
+    upiId: 'UPI ID', upiQrImage: 'UPI QR code picture (path or https link)', cashOnPickup: 'Allow cash at pickup (Yes or No)', ownerEmail: 'Owner email (new-order alerts)',
     contactPhone: 'Help phone number (optional)', logoUrl: 'Logo link (optional)', primaryColor: 'Main colour',
     accentColor: 'Accent colour', darkColor: 'Text colour', backgroundColor: 'Background colour',
     lowStockLevel: 'Low stock level', orderPrefix: 'Order number prefix', footerText: 'Footer text'

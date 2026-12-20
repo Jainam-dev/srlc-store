@@ -111,6 +111,7 @@ Open `admin.html` on your site and log in with your `ADMIN_PASSWORD`.
 2. Open your UPI app and check that a payment with that **UTR** (12-digit transaction ID) and amount arrived.
 3. Tap **✓ Confirm payment**. The buyer gets an email: *"Payment verified – your order is ready at (pickup point)."*
 4. When the buyer collects it, tap **📦 Mark collected**.
+   **Cash orders** (the buyer chose "Pay cash at pickup") show 💵. Tap **📣 Mark ready** to email the buyer that it's ready, then **💵 Cash paid & collected** when they pay and pick it up. To turn cash off, set **Allow cash at pickup** to `No` on the Settings tab.
 5. Wrong or missing payment? Tap **Cancel**. The items go back into stock automatically. A cancelled order can't be reopened.
 6. **⬇ Export to Excel** downloads one row per order (order ID, date, name, phone, email, pickup point, items, total, UTR, status) as a file that opens in Excel or Google Sheets. It exports the orders currently shown, so clear the search and filters to export all of them.
 

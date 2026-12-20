@@ -368,52 +368,79 @@
   // ---------- 5. Pay ----------
   function isMobile() { return /Android|iPhone|iPad|iPod/i.test(navigator.userAgent); }
 
+  function cashAllowed() { return /^(yes|true|y|1)$/i.test(String(data.settings.cashOnPickup || 'Yes').trim()); }
+
   function renderPay() {
     var s = data.settings, poc = pocById(pocId), total = cartTotal();
+    var cash = cashAllowed();
+    if (!cash) view.payMethod = 'UPI';
+    var method = view.payMethod || '';
     var note = (s.storeName || 'Order') + ' order';
     var upiLink = 'upi://pay?pa=' + encodeURIComponent(s.upiId) + '&pn=' + encodeURIComponent(s.businessName || s.storeName) +
       '&am=' + total.toFixed(2) + '&cu=INR&tn=' + encodeURIComponent(note);
     var qr = Store.safeUrl(s.upiQrImage);
+    var choice = function (val, icon, title, sub) {
+      return '<button type="button" class="pay-option' + (method === val ? ' on' : '') + '" data-method="' + val + '">' +
+        '<span class="pay-icon">' + icon + '</span><span><b>' + title + '</b><br><span class="muted small">' + sub + '</span></span></button>';
+    };
     app.innerHTML = steps(3) + '<h2>Pay</h2>' +
       '<div class="card center">' +
         '<div class="muted">Amount to pay</div><div class="pay-total">' + money(total) + '</div>' +
         '<div class="muted small">' + cartCount() + ' item(s) · pick up at ' + esc(poc.name) + '</div>' +
-        (isMobile() ? '<a class="btn accent block" style="margin-top:14px" href="' + esc(upiLink) + '">Pay with UPI app</a>' +
-          '<p class="muted small">Opens Google Pay, PhonePe, Paytm or BHIM with the amount filled in. If it does not work, scan or use the UPI ID below.</p>' : '') +
-        (qr ? '<img class="qr" src="' + esc(qr) + '" alt="UPI QR code">' : '') +
-        '<div class="muted small">Pay to <b>' + esc(s.businessName) + '</b></div>' +
-        '<div class="upi-id"><code id="upi">' + esc(s.upiId) + '</code><button class="btn ghost small" id="copyUpi">Copy</button></div>' +
-        '<ol class="howto" style="text-align:left"><li>Pay exactly <b>' + money(total) + '</b> using any UPI app.</li>' +
-        '<li>Open the payment in your UPI app and find the 12-digit <b>UPI transaction ID</b> (also called UTR or reference number).</li>' +
-        '<li>Type it below and tap <b>Place order</b>.</li></ol>' +
       '</div>' +
-      '<form class="card" id="pf" novalidate>' +
-        '<label class="field"><span>12-digit UPI transaction ID</span>' +
-        '<input type="text" class="utr-input" id="utr" inputmode="numeric" autocomplete="off" maxlength="14" placeholder="000000000000"></label>' +
-        '<div id="perr" class="notice error hidden"></div>' +
-        '<button class="btn block" id="placeBtn" type="submit">Place order</button>' +
-        '<p class="muted small center">By placing the order you confirm you have paid ' + money(total) + '.</p>' +
-      '</form>' +
+      (cash ? '<div class="pay-options" id="payOpts">' +
+        choice('UPI', '📱', 'Pay now by UPI', 'Google Pay, PhonePe, Paytm, BHIM') +
+        choice('Cash', '💵', 'Pay cash at pickup', 'Pay when you collect your order') + '</div>' : '') +
+      (method === 'UPI' ?
+        '<div class="card center">' +
+          (isMobile() ? '<a class="btn accent block" href="' + esc(upiLink) + '">Pay with UPI app</a>' +
+            '<p class="muted small">Opens your UPI app with the amount filled in. If it does not work, scan the QR or use the UPI ID below.</p>' : '') +
+          (qr ? '<img class="qr" src="' + esc(qr) + '" alt="UPI QR code">' : '') +
+          '<div class="muted small">Pay to <b>' + esc(s.businessName) + '</b></div>' +
+          '<div class="upi-id"><code id="upi">' + esc(s.upiId) + '</code><button class="btn ghost small" id="copyUpi">Copy</button></div>' +
+          '<ol class="howto" style="text-align:left"><li>Pay exactly <b>' + money(total) + '</b> using any UPI app.</li>' +
+          '<li>Open the payment in your UPI app and find the 12-digit <b>UPI transaction ID</b> (also called UTR or reference number).</li>' +
+          '<li>Type it below and tap <b>Place order</b>.</li></ol>' +
+        '</div>' +
+        '<form class="card" id="pf" novalidate>' +
+          '<label class="field"><span>12-digit UPI transaction ID</span>' +
+          '<input type="text" class="utr-input" id="utr" inputmode="numeric" autocomplete="off" maxlength="14" placeholder="000000000000"></label>' +
+          '<div id="perr" class="notice error hidden"></div>' +
+          '<button class="btn block" id="placeBtn" type="submit">Place order</button>' +
+          '<p class="muted small center">By placing the order you confirm you have paid ' + money(total) + '. We check every payment before handing over the order.</p>' +
+        '</form>' : '') +
+      (method === 'Cash' ?
+        '<form class="card" id="pf" novalidate>' +
+          '<div class="notice">Please bring <b>' + money(total) + '</b> in cash to <b>' + esc(poc.name) + '</b> when you collect your order.</div>' +
+          '<div id="perr" class="notice error hidden"></div>' +
+          '<button class="btn block" id="placeBtn" type="submit">Place order</button>' +
+        '</form>' : '') +
       '<a class="btn ghost block" href="#details">← Back</a>';
-    $('copyUpi').onclick = async function () { Store.toast((await Store.copyText(s.upiId)) ? 'UPI ID copied ✓' : 'Could not copy. Please copy it by hand.'); };
-    $('utr').addEventListener('input', function (e) { e.target.value = e.target.value.replace(/\D/g, '').slice(0, 12); });
-    $('pf').onsubmit = placeOrder;
+    if ($('payOpts')) $('payOpts').onclick = function (e) {
+      var b = e.target.closest('[data-method]'); if (!b) return;
+      view.payMethod = b.getAttribute('data-method'); renderPay();
+    };
+    if ($('copyUpi')) $('copyUpi').onclick = async function () { Store.toast((await Store.copyText(s.upiId)) ? 'UPI ID copied ✓' : 'Could not copy. Please copy it by hand.'); };
+    if ($('utr')) $('utr').addEventListener('input', function (e) { e.target.value = e.target.value.replace(/\D/g, '').slice(0, 12); });
+    if ($('pf')) $('pf').onsubmit = placeOrder;
   }
 
   async function placeOrder(e) {
     e.preventDefault();
-    var utr = $('utr').value.replace(/\D/g, '');
+    var method = view.payMethod === 'Cash' ? 'Cash' : 'UPI';
+    var utr = method === 'UPI' ? $('utr').value.replace(/\D/g, '') : '';
     var err = $('perr');
-    if (!/^\d{12}$/.test(utr)) { err.textContent = 'The UPI transaction ID must be exactly 12 digits. You have typed ' + utr.length + '.'; err.classList.remove('hidden'); return; }
+    if (method === 'UPI' && !/^\d{12}$/.test(utr)) { err.textContent = 'The UPI transaction ID must be exactly 12 digits. You have typed ' + utr.length + '.'; err.classList.remove('hidden'); return; }
     err.classList.add('hidden');
     var btn = $('placeBtn'); btn.disabled = true; btn.textContent = 'Placing order…';
     try {
       var res = await Store.api('placeOrder', {
         items: cartItems().map(function (it) { return { id: it.p.id, qty: it.qty }; }),
-        pocId: pocId, name: buyer.name, email: buyer.email, phone: buyer.phone, utr: utr, total: cartTotal()
+        pocId: pocId, name: buyer.name, email: buyer.email, phone: buyer.phone, utr: utr, total: cartTotal(), paymentMethod: method
       });
-      sessionStorage.setItem('lastOrder', JSON.stringify({ id: res.orderId, poc: pocById(pocId).name, email: buyer.email, emailed: res.emailed }));
-      cart = {}; saveCart();
+      sessionStorage.setItem('lastOrder', JSON.stringify({ id: res.orderId, poc: pocById(pocId).name, email: buyer.email, emailed: res.emailed,
+        cash: method === 'Cash', total: cartTotal() }));
+      cart = {}; saveCart(); view.payMethod = '';
       refresh().catch(function () {});
       go('done');
     } catch (ex) {
@@ -433,6 +460,7 @@
       '<p>Check your email for your order summary.<br><b>Show this email at the pickup point.</b></p>' +
       '<p class="muted small">Sent to ' + esc(o.email) + '. If you can’t find it, look in Spam or Promotions.</p>' +
       '<p class="muted small">Pick up at: <b>' + esc(o.poc) + '</b></p>' +
+      (o.cash ? '<div class="notice">Please bring <b>' + money(o.total) + '</b> in cash when you collect.</div>' : '') +
       '<a class="btn" href="#">Back to shop</a></div>';
   }
 

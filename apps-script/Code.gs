@@ -23,14 +23,14 @@ var SHEETS = {
          'Google Maps link', 'Pickup Hours', 'Active'],
   Stock: ['POC ID', 'Product ID', 'Qty'],
   Orders: ['Order ID', 'Date', 'Buyer Name', 'Email', 'Phone', 'POC Name', 'Items', 'Total',
-           'UPI Transaction ID', 'Status', 'POC ID', 'Items Data'],
+           'UPI Transaction ID', 'Status', 'POC ID', 'Items Data', 'Payment Method'],
   Settings: ['Key', 'Value', 'What it is']
 };
 var KEYS = {
   Products: ['id', 'name', 'description', 'category', 'price', 'images', 'active'],
   POCs: ['id', 'name', 'contact', 'phone1', 'phone2', 'address', 'area', 'city', 'pincode', 'mapsLink', 'hours', 'active'],
   Stock: ['pocId', 'productId', 'qty'],
-  Orders: ['id', 'date', 'name', 'email', 'phone', 'pocName', 'items', 'total', 'utr', 'status', 'pocId', 'itemsData'],
+  Orders: ['id', 'date', 'name', 'email', 'phone', 'pocName', 'items', 'total', 'utr', 'status', 'pocId', 'itemsData', 'paymentMethod'],
   Settings: ['key', 'value', 'notes']
 };
 var STATUSES = ['Pending', 'Confirmed', 'Collected', 'Cancelled'];
@@ -43,6 +43,7 @@ var DEFAULT_SETTINGS = [
   ['businessName', 'Shrimad Rajchandra Educational Care', 'Name shown on the payment screen (UPI payee name)'],
   ['upiId', 'jainam0701@okhdfcbank', 'UPI ID buyers pay to'],
   ['upiQrImage', 'images/upi-qr.png', 'Path or link to your UPI QR code picture'],
+  ['cashOnPickup', 'Yes', 'Let buyers choose to pay cash when they collect (Yes or No)'],
   ['ownerEmail', '', 'Gets an email for every new order (never shown to buyers)'],
   ['contactPhone', '', 'Help phone number shown to buyers (optional)'],
   ['logoUrl', '', 'Link to a logo picture (optional)'],
@@ -124,13 +125,14 @@ function placeOrder_(req) {
   var email = clean_(req.email, 120).toLowerCase();
   var phone = String(req.phone || '').replace(/\D/g, '');
   if (phone.length === 12 && phone.indexOf('91') === 0) phone = phone.slice(2);
-  var utr = String(req.utr || '').replace(/\s/g, '');
+  var method = req.paymentMethod === 'Cash' ? 'Cash' : 'UPI';
+  var utr = method === 'Cash' ? '' : String(req.utr || '').replace(/\s/g, '');
   var pocId = String(req.pocId || '');
 
   if (name.length < 2) fail_('Please enter your name.');
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) fail_('Please enter a valid email address.');
   if (!/^[6-9]\d{9}$/.test(phone)) fail_('Please enter a valid 10-digit mobile number.');
-  if (!/^\d{12}$/.test(utr)) fail_('The UPI transaction ID must be exactly 12 digits.');
+  if (method === 'UPI' && !/^\d{12}$/.test(utr)) fail_('The UPI transaction ID must be exactly 12 digits.');
 
   // Merge and check items
   var wanted = {};
@@ -148,12 +150,13 @@ function placeOrder_(req) {
   var order;
   try {
     var settings = getSettings_();
+    if (method === 'Cash' && !isTrue_(settings.cashOnPickup)) fail_('Paying cash at pickup is not available right now. Please pay by UPI.');
     var products = indexBy_(readTable_('Products').rows, 'id');
     var poc = indexBy_(readTable_('POCs').rows, 'id')[pocId];
     if (!poc || !isTrue_(poc.active)) fail_('This pickup point is no longer available. Please choose another one.');
 
     var ordersT = readTable_('Orders');
-    var reused = ordersT.rows.some(function (o) { return String(o.utr).replace(/\s/g, '') === utr; });
+    var reused = utr && ordersT.rows.some(function (o) { return String(o.utr).replace(/\s/g, '') === utr; });
     if (reused) fail_('This UPI transaction ID has already been used for another order. Please check the 12-digit ID in your UPI app.');
 
     var stockT = readTable_('Stock');
@@ -196,7 +199,8 @@ function placeOrder_(req) {
       utr: utr,
       status: 'Pending',
       pocId: pocId,
-      itemsData: JSON.stringify(lines)
+      itemsData: JSON.stringify(lines),
+      paymentMethod: method
     };
     appendRow_(ordersT, order);
     SpreadsheetApp.flush();
@@ -213,7 +217,7 @@ function placeOrder_(req) {
     emailed = false;
     console.error('Email failed: ' + err);
   }
-  return { ok: true, orderId: order.id, total: order.total, emailed: emailed };
+  return { ok: true, orderId: order.id, total: order.total, paymentMethod: method, emailed: emailed };
 }
 
 function nextOrderId_(prefix) {
@@ -426,15 +430,19 @@ function sendOrderEmailToBuyer_(order, lines, poc, s) {
     '<p>Hi ' + esc_(order.name) + ', thank you for your order!</p>' +
     '<h3 style="margin:18px 0 6px;">Items</h3>' + itemsTable_(lines, order.total, s) +
     '<h3 style="margin:18px 0 6px;">Payment</h3>' +
-    '<div>UPI transaction ID: <b>' + esc_(order.utr) + '</b></div>' +
-    '<div>Payment status: <b>Waiting for verification</b> (we will email you once it is verified)</div>' +
+    (order.paymentMethod === 'Cash' ?
+      '<div>Payment: <b>Cash at pickup</b></div>' +
+      '<div>Please bring <b>' + money_(order.total) + '</b> in cash when you collect your order.</div>' :
+      '<div>UPI transaction ID: <b>' + esc_(order.utr) + '</b></div>' +
+      '<div>Payment status: <b>Waiting for verification</b> (we will email you once it is verified)</div>') +
     '<h3 style="margin:18px 0 6px;">Pick up your order at</h3>' + pocBlock_(poc) +
     '<p style="margin-top:18px;padding:12px;border:2px dashed ' + (s.accentColor || '#C66A10') + ';border-radius:10px;font-weight:bold;text-align:center;">Please show this email when you collect your order.</p>';
   MailApp.sendEmail({
     to: order.email,
     subject: 'Your order #' + order.id + ' – pick up at ' + poc.name,
     htmlBody: emailShell_(s, inner),
-    body: 'Order #' + order.id + '\nTotal: ' + money_(order.total) + '\nUPI transaction ID: ' + order.utr +
+    body: 'Order #' + order.id + '\nTotal: ' + money_(order.total) +
+          (order.paymentMethod === 'Cash' ? '\nPayment: cash at pickup' : '\nUPI transaction ID: ' + order.utr) +
           '\nPick up at: ' + poc.name + ', ' + poc.address + '\nPlease show this email when you collect your order.',
     name: s.storeName || 'Store',
     replyTo: s.ownerEmail || ''
@@ -448,11 +456,13 @@ function sendOrderEmailToOwner_(order, lines, poc, s) {
     '<p><b>Buyer:</b> ' + esc_(order.name) + '<br><b>Phone:</b> ' + esc_(order.phone) + '<br><b>Email:</b> ' + esc_(order.email) + '</p>' +
     '<p><b>Pickup point:</b> ' + esc_(poc.name) + '</p>' +
     itemsTable_(lines, order.total, s) +
-    '<p><b>UPI transaction ID (UTR):</b> ' + esc_(order.utr) + '</p>' +
-    '<p>Check this UTR in your UPI app, then tap <b>Confirm payment</b> on the admin page.</p>';
+    (order.paymentMethod === 'Cash' ?
+      '<p><b>Payment:</b> CASH AT PICKUP – collect ' + money_(order.total) + ' when the buyer comes.</p>' :
+      '<p><b>UPI transaction ID (UTR):</b> ' + esc_(order.utr) + '</p>' +
+      '<p>Check this UTR in your UPI app, then tap <b>Confirm payment</b> on the admin page.</p>');
   MailApp.sendEmail({
     to: s.ownerEmail,
-    subject: 'New order #' + order.id + ' – ' + money_(order.total) + ' – ' + poc.name,
+    subject: 'New order #' + order.id + ' – ' + money_(order.total) + (order.paymentMethod === 'Cash' ? ' (cash)' : '') + ' – ' + poc.name,
     htmlBody: emailShell_(s, inner),
     name: s.storeName || 'Store',
     replyTo: order.email
@@ -461,16 +471,19 @@ function sendOrderEmailToOwner_(order, lines, poc, s) {
 
 function sendReadyEmail_(o, s) {
   var poc = indexBy_(readTable_('POCs').rows, 'id')[String(o.pocId)] || { name: o.pocName };
+  var cash = String(o.paymentMethod) === 'Cash';
+  var title = cash ? 'Your order is ready at ' + poc.name : 'Payment verified – your order is ready at ' + poc.name;
   var inner =
-    '<div style="font-size:20px;font-weight:bold;">Payment verified – your order is ready at ' + esc_(poc.name) + '.</div>' +
+    '<div style="font-size:20px;font-weight:bold;">' + esc_(title) + '.</div>' +
+    (cash ? '<p>Please bring <b>' + money_(toNum_(o.total)) + '</b> in cash.</p>' : '') +
     '<p>Order number: <b style="font-size:18px;">#' + esc_(o.id) + '</b></p>' +
     (poc.address ? pocBlock_(poc) : '') +
     '<p>Please show your order email when you collect your order.</p>';
   MailApp.sendEmail({
     to: String(o.email),
-    subject: 'Payment verified – your order #' + o.id + ' is ready at ' + poc.name,
+    subject: (cash ? 'Your order #' + o.id + ' is ready at ' : 'Payment verified – your order #' + o.id + ' is ready at ') + poc.name,
     htmlBody: emailShell_(s, inner),
-    body: 'Payment verified – your order #' + o.id + ' is ready at ' + poc.name + '.',
+    body: title + '. Order #' + o.id + '.',
     name: s.storeName || 'Store',
     replyTo: s.ownerEmail || ''
   });
@@ -559,7 +572,15 @@ function readTable_(name) {
     var idx = header.map(function (x) { return String(x).trim(); }).indexOf(h);
     col[KEYS[name][i]] = idx >= 0 ? idx + 1 : 0;
   });
-  KEYS[name].forEach(function (k) { if (!col[k]) fail_('Column "' + SHEETS[name][KEYS[name].indexOf(k)] + '" is missing in the ' + name + ' sheet.'); });
+  // Add any column that a newer version of this script needs (e.g. "Payment Method")
+  KEYS[name].forEach(function (k, i) {
+    if (col[k]) return;
+    if (!header.length || !String(header[0]).trim()) fail_('The ' + name + ' sheet has no header row. Run setup() in Apps Script.');
+    var c = Math.max(sh.getLastColumn(), header.length) + 1;
+    sh.getRange(1, c).setValue(SHEETS[name][i]).setFontWeight('bold').setBackground('#8E4D0E').setFontColor('#ffffff');
+    header.push(SHEETS[name][i]);
+    col[k] = c;
+  });
   var rows = [];
   for (var r = 1; r < values.length; r++) {
     var o = { _row: r + 1 };
@@ -639,6 +660,7 @@ function orderOut_(o) {
     id: String(o.id), name: String(o.name), email: String(o.email), phone: String(o.phone), pocName: String(o.pocName),
     pocId: String(o.pocId || ''), items: String(o.items), total: toNum_(o.total), utr: String(o.utr),
     status: String(o.status || 'Pending'), lines: parseItems_(o.itemsData),
+    paymentMethod: String(o.paymentMethod || 'UPI'),
     dateText: valid ? Utilities.formatDate(d, tz, 'd MMM yyyy, h:mm a') : String(o.date),
     day: valid ? Utilities.formatDate(d, tz, 'yyyy-MM-dd') : '',
     month: valid ? Utilities.formatDate(d, tz, 'yyyy-MM') : ''

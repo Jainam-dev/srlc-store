@@ -157,6 +157,13 @@ details.about summary { cursor: pointer; color: var(--primary); font-weight: 700
 .howto { padding-left: 22px; margin: 6px 0 0; }
 .howto li { margin-bottom: 4px; }
 
+/* Payment choice */
+.pay-options { display: grid; gap: 10px; margin-bottom: 14px; }
+@media (min-width: 600px) { .pay-options { grid-template-columns: 1fr 1fr; } }
+.pay-option { display: flex; gap: 14px; align-items: center; text-align: left; background: #fff; border: 2px solid var(--line); border-radius: var(--radius); padding: 16px; font: inherit; color: var(--dark); cursor: pointer; min-height: 72px; }
+.pay-option.on { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(198,106,16,.18); }
+.pay-icon { font-size: 1.8rem; }
+
 /* Done */
 .done-box { text-align: center; padding: 30px 18px; }
 .done-box .tick { font-size: 4rem; line-height: 1; }
