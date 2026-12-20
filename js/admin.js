@@ -116,21 +116,55 @@
         '<select id="ost">' + ['', 'Pending', 'Confirmed', 'Collected', 'Cancelled'].map(function (s) {
           return '<option value="' + s + '"' + (ui.status === s ? ' selected' : '') + '>' + (s || 'All statuses') + ' (' + (counts[s] || 0) + ')</option>';
         }).join('') + '</select>' +
+        '<button class="btn ghost small" id="oexport" title="Download the orders below as a spreadsheet">⬇ Export to Excel</button>' +
       '</div><div id="olist"></div>';
     $('oq').addEventListener('input', function (e) { ui.q = e.target.value; drawOrders(); });
     $('opoc').onchange = function (e) { ui.poc = e.target.value; drawOrders(); };
     $('ost').onchange = function (e) { ui.status = e.target.value; drawOrders(); };
+    $('oexport').onclick = exportOrders;
     drawOrders();
   }
 
-  function drawOrders() {
+  /* Orders matching the search box and filters (all orders when those are empty) */
+  function filteredOrders() {
     var q = ui.q.trim().toLowerCase();
     var pocName = ui.poc ? (D.pocs.filter(function (p) { return p.id === ui.poc; })[0] || {}).name : '';
-    var list = D.orders.filter(function (o) {
+    return D.orders.filter(function (o) {
       if (ui.poc && o.pocId !== ui.poc && o.pocName !== pocName) return false;
       if (ui.status && o.status !== ui.status) return false;
       return !q || [o.id, o.name, o.phone, o.email, o.utr, o.items].join(' ').toLowerCase().indexOf(q) >= 0;
     });
+  }
+
+  /* Download one row per order as a CSV file that opens in Excel or Google Sheets */
+  function exportOrders() {
+    var list = filteredOrders().slice().reverse();   // oldest first
+    if (!list.length) return Store.toast('No orders to export.', true);
+    function cell(v) {
+      v = String(v == null ? '' : v);
+      if (/^[=+\-@]/.test(v)) v = "'" + v;           // never let a cell turn into a formula
+      return '"' + v.replace(/"/g, '""') + '"';
+    }
+    function digits(v) {                              // keeps phone numbers and 12-digit UTRs exact in Excel
+      v = String(v || '').replace(/\D/g, '');
+      return v ? '"=""' + v + '"""' : '""';
+    }
+    var head = ['Order ID', 'Date', 'Name', 'Phone', 'Email', 'Pickup point', 'Order placed', 'Total (₹)', 'UPI transaction ID', 'Status'];
+    var rows = list.map(function (o) {
+      return [cell(o.id), cell(o.dateText), cell(o.name), digits(o.phone), cell(o.email), cell(o.pocName),
+        cell(o.items), cell(o.total), digits(o.utr), cell(o.status)].join(',');
+    });
+    var csv = '\ufeff' + head.map(cell).join(',') + '\r\n' + rows.join('\r\n') + '\r\n';
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+    a.download = 'orders-' + (D.today || 'export') + '.csv';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 2000);
+    Store.toast('Exported ' + list.length + ' order' + (list.length > 1 ? 's' : '') + ' ✓');
+  }
+
+  function drawOrders() {
+    var list = filteredOrders();
     var el = $('olist');
     if (!list.length) { el.innerHTML = '<div class="empty">No orders here yet.</div>'; return; }
     el.innerHTML = list.slice(0, 300).map(function (o) {

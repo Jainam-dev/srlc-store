@@ -112,6 +112,7 @@ Open `admin.html` on your site and log in with your `ADMIN_PASSWORD`.
 3. Tap **✓ Confirm payment**. The buyer gets an email: *"Payment verified – your order is ready at (pickup point)."*
 4. When the buyer collects it, tap **📦 Mark collected**.
 5. Wrong or missing payment? Tap **Cancel**. The items go back into stock automatically. A cancelled order can't be reopened.
+6. **⬇ Export to Excel** downloads one row per order (order ID, date, name, phone, email, pickup point, items, total, UTR, status) as a file that opens in Excel or Google Sheets. It exports the orders currently shown, so clear the search and filters to export all of them.
 
 **Stock tab**: type a new number and press Enter. It saves by itself. Red boxes have stock at or below your low-stock level.
 
